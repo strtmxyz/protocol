@@ -1,0 +1,27 @@
+# Remix compiler artifacts
+**/artifacts/
+**/artifacts/**
+.openzeppelin/
+.idea/
+# Remix plugin state folders
+deps/
+states/
+deployment/*
+scripts/*
+cache/*
+abi/*
+types/*
+
+# Debug info
+*.dbg.json
+*.tsbuildinfo
+
+# Test files
+test/
+
+# Optional
+.env
+.env.local
+node_modules
+.crs
+docs/*
