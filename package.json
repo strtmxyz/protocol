@@ -31,7 +31,9 @@
     "deploy:guard:AmbientGuard": "hardhat run deployment/guards/AmbientGuard.ts --network monadTestnet",
     "deploy:guard:PinguGuard": "hardhat run deployment/guards/PinguGuard.ts --network monadTestnet",
     "deploy:guard:upgrade": "hardhat run deployment/guards/upgrade.ts --network monadTestnet",
-
+    "deploy:guard:AprMonGuard": "hardhat run deployment/guards/AprMonGuard.ts --network monadTestnet",
+    "deploy:guard:UniversalRouterGuard": "hardhat run deployment/guards/UniversalRouterGuard.ts --network monadTestnet",
+  
     "config:assets": "hardhat run deployment/oracles/setting.ts --network monadTestnet",
     "config:vault": "hardhat run deployment/vault/setting.ts --network monadTestnet",
     "config:governance": "hardhat run deployment/governance/setting.ts --network monadTestnet",

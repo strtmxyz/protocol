@@ -41,22 +41,6 @@ const config: HardhatUserConfig = {
           process.env.OWNER_PRIVATE_KEY,
         ]:[],
     },
-    sonicBlazeTestnet : {
-      url: 'https://rpc.blaze.soniclabs.com',
-      chainId: 57054,
-      accounts: process.env.OWNER_PRIVATE_KEY
-        ?[
-          process.env.OWNER_PRIVATE_KEY,
-        ]:[],
-    },
-    sonicMainnet : {
-      url: 'https://rpc.soniclabs.com',
-      chainId: 146,
-      accounts: process.env.OWNER_PRIVATE_KEY
-          ?[
-              process.env.OWNER_PRIVATE_KEY,
-          ]:[],
-    },
     monadTestnet: {
       url: 'https://testnet-rpc.monad.xyz',
       chainId: 10143,

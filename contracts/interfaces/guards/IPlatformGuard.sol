@@ -9,6 +9,9 @@ interface IPlatformGuard is IGuard {
   event ExchangeTo(address vault, address dex, address sourceAsset, address dstAsset, uint256 dstAmount);
   event AddLiquidity(address vault, address dex, address pair, bytes params);
   event RemoveLiquidity(address vault, address dex, address pair, bytes params);
+  event Stake(address vault, address platform, uint256 amount);
+  event Unstake(address vault, address platform, uint256 amount);
+  event Claim(address vault, address platform, uint256 amount);
   
   // Pingu specific events
   event SubmitOrder(address vault, address dex, address asset, string market, uint256 margin, uint256 size, bool isLong);

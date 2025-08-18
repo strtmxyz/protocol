@@ -333,17 +333,12 @@ library VaultLogic {
 
 
     
-    /// @notice Calculate and limit yield to reasonable amount
+    /// @notice Calculate yield without limiting
     /// @param currentTotalValue Current vault value
     /// @param expectedValue Expected value without yield
-    /// @return Limited yield amount
+    /// @return Yield amount
     function calculateAndLimitYield(uint256 currentTotalValue, uint256 expectedValue) internal pure returns (uint256) {
         uint256 yield = currentTotalValue - expectedValue;
-        uint256 maxReasonableProfit = (expectedValue * 1000) / 10000; // 10% max
-        
-        if (yield > maxReasonableProfit) {
-            yield = maxReasonableProfit;
-        }
         return yield;
     }
 

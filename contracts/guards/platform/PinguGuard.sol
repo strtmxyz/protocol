@@ -102,7 +102,7 @@ contract PinguGuard is TxDataUtils, IPlatformGuard, ITransactionTypes, Initializ
         
         // Default handling for unrecognized methods
         else {
-            return uint16(TransactionType.Exchange);
+            return uint16(TransactionType.NotUsed);
         }
     }
 
@@ -140,7 +140,7 @@ contract PinguGuard is TxDataUtils, IPlatformGuard, ITransactionTypes, Initializ
         
         // Default handling for unrecognized methods
         else {
-            return uint16(TransactionType.Exchange);
+            return uint16(TransactionType.NotUsed);
         }
     }
     

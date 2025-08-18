@@ -158,6 +158,9 @@ contract Vault is
     
     // Epoch tracking
     mapping(uint256 => uint256) public epochStartAssets; // Assets at epoch start
+    // Track net deposits made after the epoch baseline is set (within the same epoch)
+    // Used to exclude fundraising deposits from yield calculations
+    mapping(uint256 => uint256) public epochDepositsAfterBaseline;
     mapping(uint256 => uint256) public epochEndAssets;   // Assets at epoch end
 
     /*//////////////////////////////////////////////////////////////
@@ -279,7 +282,7 @@ contract Vault is
     function _setDefaultAmounts(address _underlyingAsset) internal {
         uint8 decimals = VaultLogic.getAssetDecimals(_underlyingAsset, factory);
         minDepositAmount = 10 * 10**decimals;
-        minFundraisingAmount = 1000 * 10**decimals;
+        minFundraisingAmount = 10 * 10**decimals;
         lastRealizationTime = block.timestamp;
     }
     
@@ -304,12 +307,19 @@ contract Vault is
         
         VaultState oldState = vaultState;
         vaultState = VaultState.LIVE;
-        epochStartAssets[currentEpoch] = totalAssets();
+        
+        // Only set epoch start assets if it hasn't been set yet (first time going live for this epoch)
+        if (epochStartAssets[currentEpoch] == 0) {
+            uint256 currentTotal = totalAssets();
+            epochStartAssets[currentEpoch] = currentTotal;
+            // Reset net deposits after baseline for this epoch
+            epochDepositsAfterBaseline[currentEpoch] = 0;
+        }
         
         emit StateChanged(currentEpoch, oldState, vaultState, block.timestamp);
     }
     
-    /// @notice Return to FUNDRAISING state (must liquidate all positions first)
+    /// @notice Return to FUNDRAISING state and advance to next epoch (must liquidate all positions first)
     function returnToFundraising() external onlyManager onlyInState(VaultState.LIVE) whenNotPaused {
         // Ensure all assets are back to underlying asset
         if (!_areAllAssetsInUnderlying()) revert MustLiquidateAllPositions(supportedAssets.length - 1); // Subtract 1 for underlying
@@ -319,27 +329,26 @@ contract Vault is
             _performSingleRealization();
         }
         
-        VaultState oldState = vaultState;
-        vaultState = VaultState.FUNDRAISING;
-        
-        emit StateChanged(currentEpoch, oldState, vaultState, block.timestamp);
-    }
-    
-    /// @notice Advance to next epoch (must return to underlying asset first)
-    function advanceEpoch() external onlyManager onlyInState(VaultState.FUNDRAISING) whenNotPaused {
-        // Ensure all assets are in underlying asset
-        if (!_areAllAssetsInUnderlying()) revert MustLiquidateAllPositions(supportedAssets.length - 1); // Subtract 1 for underlying
-        
+        // Record end of current epoch
         uint256 oldEpoch = currentEpoch;
         uint256 currentTotalAssets = totalAssets();
         epochEndAssets[oldEpoch] = currentTotalAssets;
         
+        // Advance to next epoch
         currentEpoch++;
         epochStartTime = block.timestamp;
         epochStartAssets[currentEpoch] = currentTotalAssets;
         
+        // Change state to FUNDRAISING
+        VaultState oldState = vaultState;
+        vaultState = VaultState.FUNDRAISING;
+        
+        // Emit both events
         emit EpochAdvanced(oldEpoch, currentEpoch, currentTotalAssets, block.timestamp);
+        emit StateChanged(currentEpoch, oldState, vaultState, block.timestamp);
     }
+    
+
     
 
     
@@ -604,20 +613,14 @@ contract Vault is
         return convertToAssets(balanceOf(owner));
     }
 
-    /// @notice Get maximum withdrawal amount following strict ERC4626 standard
-    /// @dev This function provides standard ERC4626 behavior for integrations that require it
-    /// @param owner The address to check maximum withdrawal for
-    /// @return Maximum assets based on share value (ignoring liquidity constraints)
-    function maxWithdrawStandard(address owner) public view returns (uint256) {
-        if (paused()) return 0;
-        return convertToAssets(balanceOf(owner));
-    }
+    
 
     /// @notice Preview deposit with fees
     function previewDeposit(uint256 assets) public view override(ERC4626Upgradeable, IERC4626) returns (uint256) {
         if (vaultState != VaultState.FUNDRAISING) revert DepositsOnlyDuringFundraising(vaultState);
         if (assets < minDepositAmount) revert BelowMinimumDeposit(assets, minDepositAmount);
-        return _convertToShares(assets, Math.Rounding.Floor);
+        // Fix: Use convertToShares instead of _convertToShares to handle totalSupply = 0 case
+        return convertToShares(assets);
     }
 
     /// @notice Preview withdrawal with fees
@@ -634,6 +637,11 @@ contract Vault is
         
         uint256 shares = previewDeposit(assets);
         _deposit(_msgSender(), receiver, assets, shares);
+        
+        // Track net deposits after baseline is set for the current epoch
+        if (epochStartAssets[currentEpoch] > 0) {
+            epochDepositsAfterBaseline[currentEpoch] += assets;
+        }
         
         return shares;
     }
@@ -690,12 +698,6 @@ contract Vault is
         if (currentTotalValue <= expectedValue) return;
         
         uint256 yield = currentTotalValue - expectedValue;
-        
-        // Profit sanity check
-        uint256 maxReasonableProfit = (expectedValue * 1000) / 10000; // 10% max
-        if (yield > maxReasonableProfit) {
-            yield = maxReasonableProfit;
-        }
         
         // Calculate fees using new structure
         (uint256 protocolManagementFee, uint256 managerManagementFee, uint256 managerPerformanceFee, uint256 protocolPerformanceFee) = _calculateAllFees(yield, expectedValue);
@@ -966,7 +968,9 @@ contract Vault is
             return totalSupply(); // This represents initial deposits without yield
         }
         
-        return epochStartValue;
+        // Exclude deposits made after baseline was set in this epoch
+        uint256 netDepositsAfterBaseline = epochDepositsAfterBaseline[currentEpoch];
+        return epochStartValue + netDepositsAfterBaseline;
     }
     
     /// @notice Mint shares for fees (implements IVaultMinter interface)
@@ -982,6 +986,11 @@ contract Vault is
     /// @param assets Assets amount
     /// @return shares Equivalent shares
     function convertToShares(uint256 assets) public view override(ERC4626Upgradeable, IERC4626, IVaultMinter) returns (uint256) {
+        // Fix: Handle case when totalSupply is 0 (first deposit)
+        uint256 supply = totalSupply();
+        if (supply == 0) {
+            return assets; // 1:1 ratio for first deposit
+        }
         return _convertToShares(assets, Math.Rounding.Floor);
     }
 
@@ -1423,38 +1432,7 @@ contract Vault is
                               _hasUnrealizedProfits();
     }
     
-    /// @notice Check if withdrawal will trigger auto-realization
-    /// @param /* assets */ Amount user wants to withdraw (unused, kept for interface compatibility)
-    /// @return willAutoRealize Whether withdrawal will trigger auto-realization
-    /// @return estimatedFeesToPay Estimated fees that will be extracted
-    function previewWithdrawalImpact(uint256 /* assets */) external view returns (
-        bool willAutoRealize,
-        uint256 estimatedFeesToPay
-    ) {
-        if (vaultState != VaultState.LIVE) {
-            return (false, 0);
-        }
-        
-        // Check if auto-realization would be triggered
-        willAutoRealize = !currentRealization.isRealized && 
-                         _areAllAssetsInUnderlying() && 
-                         _hasUnrealizedProfits();
-        
-        if (willAutoRealize) {
-            // Estimate fees that would be extracted
-            uint256 currentTotalValue = totalAssets();
-            uint256 expectedValue = _getExpectedVaultValue();
-            
-            if (currentTotalValue > expectedValue) {
-                uint256 yield = currentTotalValue - expectedValue;
-                
-                // Calculate estimated fees using new structure
-                (uint256 protocolManagementFee, uint256 managerManagementFee, uint256 managerPerformanceFee, uint256 protocolPerformanceFee) = _calculateAllFees(yield, expectedValue);
-                
-                estimatedFeesToPay = protocolManagementFee + managerManagementFee + managerPerformanceFee + protocolPerformanceFee;
-            }
-        }
-    }
+    
     
     /// @notice Check if manager needs to call realizeByManager() or if auto-realization is sufficient
     /// @return needsManualRealization Whether manager should call realizeByManager()
@@ -1526,18 +1504,7 @@ contract Vault is
         return IVaultFactory(factory).getTokenType(asset);
     }
 
-    /*//////////////////////////////////////////////////////////////
-                           WITHDRAWAL FEE PREVIEW
-    //////////////////////////////////////////////////////////////*/
     
-    /// @notice Preview withdrawal amount after fees
-    /// @param assets Amount of assets to withdraw
-    /// @return assetsAfterFee Amount user will receive after fees
-    function previewWithdrawalAfterFees(uint256 assets) external view returns (uint256 assetsAfterFee) {
-        uint256 fee = FeeLogic.calculateWithdrawalFee(assets, withdrawalFee, FEE_DENOMINATOR);
-        return assets - fee;
-    }
-
     /// @notice Preview actual withdrawable amount with comprehensive info
     /// @param owner The address to check withdrawable amount for
     /// @return withdrawableAssets Amount user can actually withdraw (limited by liquidity)

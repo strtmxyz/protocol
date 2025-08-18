@@ -138,8 +138,7 @@ interface IVault is IERC4626 {
     /// @notice Return to FUNDRAISING state (must liquidate all positions first)
     function returnToFundraising() external;
     
-    /// @notice Advance to next epoch (must return to underlying asset first)
-    function advanceEpoch() external;
+
     
     // Emergency liquidation function removed for security reasons
 

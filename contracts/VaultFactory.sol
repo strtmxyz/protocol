@@ -146,10 +146,12 @@ contract VaultFactory is
     /// @param assetHandler Asset handler address
     /// @param _treasury Treasury address
     /// @param _governance Governance address
+    /// @param _proxyAdmin ProxyAdmin address (cố định, không thay đổi)
     function initialize(
         address assetHandler,
         address _treasury,
-        address _governance
+        address _governance,
+        address _proxyAdmin
     ) public initializer {
         __Ownable_init(msg.sender);
         __Pausable_init();
@@ -159,10 +161,10 @@ contract VaultFactory is
         governance = _governance;
         admin = msg.sender;
         
-        // Initialize ProxyAdmin with owner set to this contract
-        // This ensures VaultFactory has proper ownership of the ProxyAdmin
-        ProxyAdmin _proxyAdmin = new ProxyAdmin(address(this));
-        proxyAdmin = address(_proxyAdmin);
+        // Use fixed ProxyAdmin address instead of creating new one
+        // This ensures all vaults use the same ProxyAdmin for easy upgrades
+        if (_proxyAdmin == address(0)) revert InvalidAdminAddress(_proxyAdmin);
+        proxyAdmin = _proxyAdmin;
         
         // vaultImplementation will be set later via updateVaultImplementation
         implementationVersion = 1;
@@ -467,6 +469,17 @@ contract VaultFactory is
         implementationVersion++;
         
         emit VaultImplementationUpdated(oldImplementation, _newImplementation);
+    }
+    
+    /// @notice Set ProxyAdmin address (for backward compatibility)
+    /// @param _proxyAdmin New ProxyAdmin address
+    function setProxyAdmin(address _proxyAdmin) external onlyOwner {
+        if (_proxyAdmin == address(0)) revert InvalidAdminAddress(_proxyAdmin);
+        
+        address oldProxyAdmin = proxyAdmin;
+        proxyAdmin = _proxyAdmin;
+        
+        emit ProxyAdminUpdated(oldProxyAdmin, _proxyAdmin);
     }
     
     /// @notice Upgrade a specific vault

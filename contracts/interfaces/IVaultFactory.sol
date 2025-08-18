@@ -37,6 +37,11 @@ interface IVaultFactory {
         address indexed newImplementation
     );
     
+    event ProxyAdminUpdated(
+        address indexed oldProxyAdmin,
+        address indexed newProxyAdmin
+    );
+    
     event VaultUpgraded(
         address indexed vault,
         address indexed newImplementation
@@ -163,6 +168,10 @@ interface IVaultFactory {
     /// @notice Set the admin address
     /// @param _adminAddress The address of the admin
     function setAdminAddress(address _adminAddress) external;
+    
+    /// @notice Set ProxyAdmin address
+    /// @param _proxyAdmin New ProxyAdmin address
+    function setProxyAdmin(address _proxyAdmin) external;
 
     /*//////////////////////////////////////////////////////////////
                             STATE VARIABLES
