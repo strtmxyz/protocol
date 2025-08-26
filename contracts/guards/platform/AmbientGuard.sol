@@ -90,65 +90,55 @@ contract AmbientGuard is TxDataUtils, IPlatformGuard, ITransactionTypes, Initial
     }
 
     function _handleSwapCallpath(address _vault, address _to, bytes memory cmd) internal {
-        // Parse cmd data according to Ambient's swap command structure
-        // Based on real transaction analysis from Monad testnet
-        
-        // Extract base token address (chunk 0)
-        address baseToken;
-        assembly {
-            baseToken := mload(add(cmd, 32))  // Chunk 0: skip length prefix
+         // Decode full argument list per Ambient userCmd encoding:
+         // abi.encode(base, quote, poolIdx, isBuy, inBaseQty, qty, tip, limitPrice, minOut, settleFlags)
+         (
+             address baseToken,
+             address quoteToken,
+             uint16 _poolIdx,
+             bool isBuy,
+             bool _inBaseQty,
+             uint128 qty,
+             uint8 _tip,
+             bytes32 _limitPrice,
+             uint128 _minOut,
+             uint8 _settleFlags
+         ) = abi.decode(cmd, (address, address, uint16, bool, bool, uint128, uint8, bytes32, uint128, uint8));
+
+        // Silence unused warnings for decoded fields we don't enforce yet
+        if (false) {
+            // solhint-disable-next-line no-empty-blocks
+            (_poolIdx, _inBaseQty, _tip, _limitPrice, _minOut, _settleFlags);
         }
-        
-        // Extract quote token address (chunk 1) 
-        address quoteToken;
-        assembly {
-            quoteToken := mload(add(cmd, 64))  // Chunk 1: 32 + 32 = 64
-        }
-        
-        // Extract quantity (chunk 5)
-        uint256 qty;
-        assembly {
-            qty := mload(add(cmd, 192))  // Chunk 5: 32 + 160 = 192
-        }
-        
-        // Extract swap params (chunk 7)
-        uint256 swapParams;
-        assembly {
-            swapParams := mload(add(cmd, 256))  // Chunk 7: 32 + 224 = 256
-        }
-        
-        // Determine swap direction from cmd data
-        // swapParams contains packed data including isBuy flag
-        bool isBuy = (swapParams & 0x1) == 1;
-        
-        // Determine source and destination tokens based on swap direction
-        address sourceToken;
-        address destToken;
-        
-        if (isBuy) {
-            // Buying base with quote
-            sourceToken = quoteToken;  // Paying with quote token
-            destToken = baseToken;     // Receiving base token
-        } else {
-            // Selling base for quote  
-            sourceToken = baseToken;   // Paying with base token
-            destToken = quoteToken;    // Receiving quote token
-        }
-        
-        // Validate both tokens are supported by vault
-        IHasSupportedAsset supportedAsset = IHasSupportedAsset(_vault);
-        
-        // Source token validation (token being spent)
-        if (sourceToken != address(0) && !supportedAsset.isSupportedAsset(sourceToken)) {
-            revert UnsupportedSourceAsset();
-        }
-        
-        // Destination token validation (token being received)
-        if (!supportedAsset.isSupportedAsset(destToken)) {
-            revert UnsupportedDestinationAsset();
-        }
-        
-        // Emit event with actual swap data
-        emit ExchangeFrom(_vault, _to, sourceToken, qty, destToken);
-    }
+         
+         // Determine source and destination tokens based on swap direction
+         address sourceToken;
+         address destToken;
+         
+         if (isBuy) {
+             // Buying base with quote
+             sourceToken = quoteToken;  // Paying with quote token
+             destToken = baseToken;     // Receiving base token
+         } else {
+             // Selling base for quote  
+             sourceToken = baseToken;   // Paying with base token
+             destToken = quoteToken;    // Receiving quote token
+         }
+         
+         // Validate both tokens are supported by vault
+         IHasSupportedAsset supportedAsset = IHasSupportedAsset(_vault);
+         
+         // Source token validation (token being spent)
+         if (sourceToken != address(0) && !supportedAsset.isSupportedAsset(sourceToken)) {
+             revert UnsupportedSourceAsset();
+         }
+         
+         // Destination token validation (token being received)
+         if (!supportedAsset.isSupportedAsset(destToken)) {
+             revert UnsupportedDestinationAsset();
+         }
+         
+         // Emit event with actual swap data
+         emit ExchangeFrom(_vault, _to, sourceToken, qty, destToken);
+     }
 }
